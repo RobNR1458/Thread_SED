@@ -1,0 +1,116 @@
+# Guía de Calibración y Compensación del Sensor BME680
+
+Esta guía resume los pasos necesarios para obtener lecturas precisas del sensor BME680, basándose en el datasheet oficial (BST-BME680-DS001-08) y en las prácticas recomendadas para sistemas embebidos (como tu ESP32-C6).
+
+## 1. Diferencia entre Compensación y Calibración
+
+Es fundamental distinguir dos conceptos en el BME680:
+
+1.  **Compensación (Nivel Chip):** Es el proceso de convertir los datos "crudos" del ADC (analógico-digital) a valores físicos reales (Temperatura en °C, Presión en Pa, Humedad en %, Resistencia de Gas en Ohms). Esto se hace utilizando parámetros de ajuste (trimming parameters) que se graban en la memoria no volátil (NVM) del sensor durante su fabricación.
+2.  **Calibración (Nivel Aplicación):** Se refiere principalmente al sensor de gas. Como es un sensor de óxido metálico (MOx), su resistencia base cambia con el tiempo (envejecimiento) y con la humedad. "Calibrar" aquí significa establecer una línea base para calcular el índice de calidad del aire (IAQ).
+
+---
+
+## 2. Lectura de Parámetros de Ajuste (Trimming Parameters)
+
+Antes de realizar cualquier medición, **debes leer los coeficientes de calibración** almacenados en el sensor. Sin estos, los datos leídos no tienen sentido.
+
+### Mapa de Memoria de Coeficientes
+Según el datasheet (Página 18, 20, 22), los coeficientes están dispersos en dos rangos de memoria. Debes leerlos al iniciar el dispositivo.
+
+| Grupo de Parámetros | Direcciones de Registro (Hex) | Descripción |
+| :--- | :--- | :--- |
+| **Temperatura (par_t)** | `0xE9` - `0xEA`, `0x8A` - `0x8C` | Esencial leer primero. `t_fine` se usa para compensar P y H. |
+| **Presión (par_p)** | `0x8E` - `0xA0` | Coeficientes `par_p1` a `par_p10`. |
+| **Humedad (par_h)** | `0xE1` - `0xE8` | Coeficientes `par_h1` a `par_h7`. |
+| **Gas (par_g)** | `0xED`, `0xEB`-`0xEC`, `0xEE`, `0x00`, `0x02`, `0x04` | Incluye `range_switching_error` (addr `0x04`). |
+
+> **Nota:** Algunos coeficientes son de 8 bits, otros de 16, y algunos son con signo (signed) y otros sin signo (unsigned). Revisa las tablas 11, 12, 13 y 14 del datasheet para el casteo correcto de tipos de datos.
+
+---
+
+## 3. Configuración del Sensor de Gas
+
+El sensor de gas requiere una placa calefactora (hot plate). Para medir VOCs (Compuestos Orgánicos Volátiles), debes configurar un **perfil de calentamiento**.
+
+### Paso A: Calcular la Resistencia Objetivo (`res_heat_x`)
+No configuras la temperatura directamente (ej. 320°C), sino la **resistencia** necesaria para alcanzar esa temperatura, basándote en la temperatura ambiente actual.
+
+* **Registro:** `res_heat_x` (donde x = 0 a 9 para diferentes perfiles).
+* **Fórmula:** Ver sección 3.3.5 del datasheet.
+* **Dependencia:** Necesitas leer la temperatura ambiente (`amb_temp`) primero.
+
+### Paso B: Configurar la Duración (`gas_wait_x`)
+Define cuánto tiempo se calienta el sensor antes de medir.
+* **Registro:** `gas_wait_x` (0x64...0x6D).
+* **Valores típicos:** Para detección de calidad de aire genérica, se suele usar **320°C por 150ms**.
+
+---
+
+## 4. Flujo de Medición (Forced Mode)
+
+Para aplicaciones IoT de bajo consumo (como tu dispositivo Thread SED), se recomienda el **Forced Mode**.
+
+1.  **Despertar:** Escribir `0b01` en el registro `mode` (`0x74`).
+2.  **Secuencia TPHG:** El sensor medirá automáticamente en orden: Temperatura -> Presión -> Humedad -> Gas.
+3.  **Espera:** Calcular el tiempo de espera necesario (suma de tiempos de medición + tiempo de calentamiento del gas).
+4.  **Lectura:** Leer los registros de datos (`0x1F` a `0x2B`).
+5.  **Dormir:** El sensor vuelve automáticamente a Sleep Mode tras la medición.
+
+---
+
+## 5. El Algoritmo de Compensación (Cálculo)
+
+El datasheet proporciona el código C paso a paso para convertir los valores ADC crudos a valores reales.
+
+**¡IMPORTANTE!** No intentes escribir estas fórmulas desde cero copiándolas del PDF si puedes evitarlo. Son complejas y propensas a errores tipográficos.
+* **Recomendación:** Utiliza la [Bosch BME68x Sensor API](https://github.com/boschsensortec/BME68x_Sensor-API) oficial (en C). Esta librería es ligera y compatible con ESP-IDF. Implementa exactamente las matemáticas descritas en el datasheet.
+
+### Resumen de Fórmulas Clave (Referencia):
+* **Temperatura (`calc_temperature`):** Calcula `t_fine`. Salida en °C.
+* **Presión (`calc_pressure`):** Usa `t_fine`. Salida en Pascales (Pa).
+* **Humedad (`calc_humidity`):** Usa `t_fine`. Salida en %RH.
+* **Gas (`calc_gas_resistance`):** Convierte `gas_adc` y `gas_range` a Ohmios. **No** devuelve IAQ, solo resistencia.
+
+---
+
+## 6. Calibración de Alto Nivel (IAQ y Línea Base)
+
+Aquí es donde entra la "magia" que no está explícita en las fórmulas matemáticas del datasheet.
+
+### El Problema de la Resistencia de Gas
+El sensor te devuelve un valor en Ohmios (ej. 150,000 $\Omega$).
+* **Aire limpio:** Resistencia alta.
+* **Presencia de VOCs:** La resistencia baja.
+
+Sin embargo, **la resistencia base deriva con el tiempo**. Un valor de 100k $\Omega$ hoy puede significar "aire limpio", pero en una semana podría significar "ligeramente contaminado" debido al envejecimiento del sensor.
+
+### Estrategia A: Usar BSEC (Recomendado para IAQ)
+Bosch provee la librería **BSEC (Bosch Software Environmental Cluster)**. Es un "blob" binario precompilado.
+* **Ventaja:** Te da directamente el IAQ (0-500), eCO2, y compensa automáticamente la deriva y la humedad.
+* **En tu caso (ESP32-C6):** Existen versiones de BSEC2 compatibles con ESP32. Dado que usas Thread/CoAP, verifica si tienes espacio en flash y RAM para integrarla.
+
+### Estrategia B: Calibración Manual "Lite" (Si no usas BSEC)
+Si prefieres no usar la librería binaria (por restricciones de tu tesis o RTOS):
+
+1.  **Burn-in (Quemado inicial):** Al estrenar el sensor, déjalo funcionando en modo continuo con el calentador encendido durante **48 horas**. Esto estabiliza la capa química.
+2.  **Estabilización en arranque:** Cada vez que enciendas el dispositivo, ignora las primeras mediciones de gas (los primeros 10-30 minutos) hasta que la resistencia se estabilice.
+3.  **Algoritmo de Línea Base:**
+    * Mantén un promedio de la resistencia *máxima* leída en las últimas 24-48 horas (esto se asume como "aire limpio").
+    * Calcula tu propio porcentaje de calidad:
+        $$Calidad = \frac{R_{gas\_actual}}{R_{linea\_base}}$$
+    * Si el ratio es cercano a 1.0, el aire es excelente. Si baja a 0.5 o menos, hay VOCs.
+
+---
+
+## Resumen de Pasos para tu Proyecto
+
+1.  **Hardware:** Verifica conexiones VDD, GND, SDA, SCL. (Pág. 45 del datasheet).
+2.  **Driver:** Integra la [BME68x Sensor API](https://github.com/boschsensortec/BME68x_Sensor-API) en tu proyecto ESP32-C6.
+3.  **Init:** Lee los coeficientes de calibración al inicio (`bme68x_init`).
+4.  **Config:** Setea:
+    * Oversampling Humedad/Temp/Presión: `OS_1X` o `OS_2X`.
+    * Filtro IIR: `3`.
+    * Heater Profile: 320°C, 150ms.
+5.  **Loop:** Dispara medición forzada -> Espera -> Lee datos compensados.
+6.  **Lógica:** Envía los datos por CoAP. Si usas la Estrategia B, envía la resistencia en Ohmios y deja que el servidor/backend haga el cálculo de línea base a largo plazo.

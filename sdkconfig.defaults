@@ -1,0 +1,88 @@
+#
+# Partition Table
+#
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+CONFIG_PARTITION_TABLE_MD5=y
+# end of Partition Table
+
+#
+# mbedTLS
+#
+CONFIG_MBEDTLS_CMAC_C=y
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=y
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECJPAKE=y
+CONFIG_MBEDTLS_ECJPAKE_C=y
+# end of mbedTLS
+
+#
+# OpenThread
+#
+CONFIG_OPENTHREAD_ENABLED=y
+CONFIG_OPENTHREAD_BORDER_ROUTER=n
+CONFIG_OPENTHREAD_DNS64_CLIENT=y
+CONFIG_OPENTHREAD_STATE_INDICATOR_ENABLE=y
+CONFIG_OPENTHREAD_JOINER=y
+# end of OpenThread
+
+#
+# lwIP
+#
+CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096
+CONFIG_LWIP_IPV6_NUM_ADDRESSES=8
+CONFIG_LWIP_MULTICAST_PING=y
+CONFIG_LWIP_HOOK_IP6_SELECT_SRC_ADDR_CUSTOM=y
+# end of lwIP
+
+#
+# Thread Client - BME680 Sensor Configuration
+#
+# I2C Configuration (for BME680 sensor)
+CONFIG_I2C_ENABLE_DEBUG_LOG=n
+
+# OpenThread Sleepy End Device (SED) for power optimization
+CONFIG_OPENTHREAD_MTD=y
+CONFIG_OPENTHREAD_DEVICE_TYPE_SED=y
+CONFIG_OPENTHREAD_POLL_PERIOD=30000
+
+# FreeRTOS Configuration for power saving
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3
+
+# Logging levels
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE=y
+
+# Enable power management debug logs (optional, for verification)
+# CONFIG_PM_TRACE=y  # Uncomment to see sleep enter/exit logs
+
+# Task Watchdog Timer Configuration
+# Disabled during init to allow PHY calibration at any CPU frequency
+# The watchdog will be re-enabled after initialization if needed
+# CONFIG_ESP_TASK_WDT is not set
+
+# Power Management (Safe to enable with GPIO 22/23 for I2C)
+# IMPORTANT: Disable auto-initialization to allow manual 40 MHz configuration
+CONFIG_PM_ENABLE=y
+CONFIG_PM_DFS_INIT_AUTO=n
+
+# Auto-start Thread network (requires pre-configured dataset)
+CONFIG_OPENTHREAD_AUTO_START=y
+
+# CoAP configuration (already included in OpenThread)
+CONFIG_OPENTHREAD_COAP=y
+CONFIG_OPENTHREAD_COAP_BLOCK=y
+
+# ESP32-C6 specific optimizations (80 MHz - minimum safe frequency)
+# Note: 40 MHz causes system freeze due to flash controller requirements
+# 80 MHz is the minimum safe frequency for flash, peripherals, and IEEE 802.15.4 radio
+# CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_40 is not set
+# CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_120 is not set
+# CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160 is not set
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_80=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=80
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# end of Thread Client Configuration
